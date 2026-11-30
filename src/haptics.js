@@ -9,19 +9,14 @@
 
 const nav = typeof navigator === 'undefined' ? null : navigator;
 
-function isSwitchHapticsSupported() {
-  const currentNav = typeof navigator === 'undefined' ? null : navigator;
-  return currentNav !== null && typeof currentNav.vibrate !== 'function'
-    && typeof HTMLInputElement !== 'undefined'
-    && ('switch' in HTMLInputElement.prototype || /iPad|iPhone|iPod/.test(currentNav.userAgent))
-    && globalThis.matchMedia?.('(any-pointer: coarse)').matches === true;
-}
-
 // Browsers that expose the Vibration API (among the phones we tested: the Android ones).
 export const canVibrate = typeof nav?.vibrate === 'function';
 
 // iPhone and iPad: no Vibration API, a native switch control (or an iOS user agent), and a touch screen.
-export const usesSwitchHaptics = isSwitchHapticsSupported();
+export const usesSwitchHaptics = nav !== null && !canVibrate
+  && typeof HTMLInputElement !== 'undefined'
+  && ('switch' in HTMLInputElement.prototype || /iPad|iPhone|iPod/.test(nav.userAgent))
+  && globalThis.matchMedia?.('(any-pointer: coarse)').matches === true;
 
 // One Android tick of `ms` milliseconds (a pattern array is passed through to navigator.vibrate as well). 18 ms read
 // as a crisp per-step tick on a vivo X300 Ultra with the phone's vibration switched on; shorter pulses were not
@@ -84,7 +79,7 @@ export function elementBelow(input, x, y) {
 // a touch that did not move is a tap to pass on (elementBelow), and nothing ticks after the finger lifts or during
 // the first ARM_MS of the touch.
 export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
-  if (!isSwitchHapticsSupported()) return null;
+  if (!usesSwitchHaptics) return null;
   const input = makeSwitch(surface, 'haptic-drag');
   input.style.touchAction = touchAction;
   let activeId = null;
@@ -159,7 +154,7 @@ export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
 // exercised only in emulation. Returns { input, destroy() }, or null where it does not apply; call tick() from the
 // element's click handler as well, for Android.
 export function attachTapHaptics(element) {
-  if (!isSwitchHapticsSupported()) return null;
+  if (!usesSwitchHaptics) return null;
   const input = makeSwitch(element, 'haptic-tap');
   const listening = new AbortController();
   const { signal } = listening;

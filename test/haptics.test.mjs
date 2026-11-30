@@ -138,6 +138,9 @@ test('attachDragHaptics tracks pointerId, enforces MOVE_GAP=2, and cleans up on 
     assert.equal(win.listenerCount('pointermove'), 1);
 
     drag.input.dispatch('pointerdown', { pointerId: 1 });
+    // Before ARM_MS (260ms), queued ticks must wait and pointermove does not move the switch yet.
+    drag.tick();
+    assert.equal(drag.input.style.transform, undefined);
     advance(300);
 
     // Unrelated pointer 2 must not park or cancel pointer 1.
@@ -145,17 +148,30 @@ test('attachDragHaptics tracks pointerId, enforces MOVE_GAP=2, and cleans up on 
     win.dispatch('pointerup', { pointerId: 2 });
     assert.equal(drag.input.style.transform, undefined);
 
-    // Pointer 1 first tick succeeds (moves=Infinity >= 2); immediate second tick requires 2 moves.
-    drag.tick();
+    // First armed move releases the queued tick (flips off->on => translateX(-10000px)); pointerup clears it.
+    win.dispatch('pointermove', { pointerId: 1 });
     assert.equal(drag.input.style.transform, 'translateX(-10000px)');
+    win.dispatch('pointerup', { pointerId: 1 });
+    assert.equal(drag.input.style.transform, '');
+
+    // New touch: move without tick parks switch safely on the idle side (on=false -> translateX(10000px)).
+    drag.input.dispatch('pointerdown', { pointerId: 3 });
+    advance(300);
+    win.dispatch('pointermove', { pointerId: 3 });
+    assert.equal(drag.input.style.transform, 'translateX(10000px)');
+
+    // MOVE_GAP=2: immediate second tick after first release requires 2 pointermoves.
+    drag.tick();
+    assert.equal(drag.input.style.transform, 'translateX(-10000px)'); // flips immediately (moves=Infinity >= 2)
     drag.tick();
     assert.equal(drag.input.style.transform, 'translateX(-10000px)'); // moves=0 < 2
-    win.dispatch('pointermove', { pointerId: 1 });
+    win.dispatch('pointermove', { pointerId: 3 });
     assert.equal(drag.input.style.transform, 'translateX(-10000px)'); // moves=1 < 2
-    win.dispatch('pointermove', { pointerId: 1 });
+    win.dispatch('pointermove', { pointerId: 3 });
     assert.equal(drag.input.style.transform, 'translateX(10000px)'); // moves=2 flips
 
-    win.dispatch('pointerup', { pointerId: 1 });
+    // pointercancel also ends tracking cleanly and resets transform.
+    win.dispatch('pointercancel', { pointerId: 3 });
     assert.equal(drag.input.style.transform, '');
 
     drag.destroy();
@@ -175,12 +191,16 @@ test('attachTapHaptics forwards taps within SLOP and suppresses swipes', async (
     setHit(child);
 
     let clicks = 0;
+    const forwarded = [];
+    child.addEventListener('click', (ev) => {
+      forwarded.push({ clientX: ev.clientX, clientY: ev.clientY, bubbles: ev.bubbles });
+    });
     host.addEventListener('click', () => { clicks += 1; });
 
     const tap = attachTapHaptics(host);
     assert.ok(tap);
 
-    // Small move <= SLOP (10px) -> forwards click to host/child.
+    // Small move <= SLOP (10px) -> forwards click to hit child with initial tap coordinates.
     tap.input.dispatch('pointerdown', { pointerId: 10, clientX: 50, clientY: 50 });
     win.dispatch('pointermove', { pointerId: 10, clientX: 54, clientY: 54 });
     win.dispatch('pointerup', { pointerId: 10 });
@@ -188,6 +208,7 @@ test('attachTapHaptics forwards taps within SLOP and suppresses swipes', async (
     assert.equal(tapEv.propagationStopped, true);
     assert.equal(tapEv.defaultPrevented, false);
     assert.equal(clicks, 1);
+    assert.deepEqual(forwarded, [{ clientX: 50, clientY: 50, bubbles: true }]);
 
     // Swipe > SLOP -> calls preventDefault() and does not forward click.
     tap.input.dispatch('pointerdown', { pointerId: 11, clientX: 50, clientY: 50 });
@@ -196,6 +217,13 @@ test('attachTapHaptics forwards taps within SLOP and suppresses swipes', async (
     win.dispatch('pointerup', { pointerId: 11 });
     const swipeEv = tap.input.dispatch('click', { clientX: 80, clientY: 50 });
     assert.equal(swipeEv.defaultPrevented, true);
+    assert.equal(clicks, 1);
+
+    // pointercancel (e.g. scroll takeover) -> treated as swipe and cancels click.
+    tap.input.dispatch('pointerdown', { pointerId: 12, clientX: 50, clientY: 50 });
+    win.dispatch('pointercancel', { pointerId: 12 });
+    const cancelEv = tap.input.dispatch('click', { clientX: 50, clientY: 50 });
+    assert.equal(cancelEv.defaultPrevented, true);
     assert.equal(clicks, 1);
 
     tap.destroy();
@@ -211,9 +239,13 @@ test('tick() respects userActivation and forwards duration or pattern to navigat
     userActivation: { hasBeenActive: false },
     vibrate: (p) => { vibrated.push(p); return true; },
   };
-  await withEnv(t, { navValue, hasSwitch: false, coarse: false }, async () => {
-    const { canVibrate, tick } = await import(`../src/haptics.js?android=${Date.now()}`);
+  await withEnv(t, { navValue, hasSwitch: false, coarse: false }, async ({ FakeElement }) => {
+    const { canVibrate, usesSwitchHaptics, attachDragHaptics, attachTapHaptics, tick } =
+      await import(`../src/haptics.js?android=${Date.now()}`);
     assert.equal(canVibrate, true);
+    assert.equal(usesSwitchHaptics, false);
+    assert.equal(attachDragHaptics(new FakeElement('div')), null);
+    assert.equal(attachTapHaptics(new FakeElement('div')), null);
     assert.equal(tick(18), false);
     assert.deepEqual(vibrated, []);
 

@@ -92,8 +92,8 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 - `touch-action: pan-y`（我们在一个较大的图表上用它，让上下滑动仍然滚动页面）：代码在模拟环境中可以运行，但没有人在真机 iPhone 上确认过它会震。
 - iOS 上的应用内浏览器（如微信）没有单独测试这个拖动技术。
 - haptick 的 README 还提到：在触感元素上对 `touchstart` 调用 `preventDefault()` 会让 WebKit 在整个触摸期间停止跟踪 switch。我们没有单独验证这一点。
-- `attachDragHaptics` 会在拖动时把 switch 平移到 `±10000px`；如果宿主或外层是 `overflow: auto` / `scroll` 的滚动容器，建议设置 `overflow: clip`（或 `overflow: hidden`），避免临时撑出横向滚动条。
-- 原生 `<input type="checkbox" switch>` 自 Safari 17.4 引入，更早版本（iOS < 17.4）未测试且不支持该机制。
+- `attachDragHaptics` 会在拖动时把 switch 平移到 `±10000px`；请只在拖动宿主表面自身加 `overflow: clip`（注意不要把外层滚动容器的 `overflow: auto` / `scroll` 改成 `clip`，否则会禁用滚动；若外层必须滚动可保留包裹裁剪或用 `overflow-x: hidden`）。
+- 原生 `<input type="checkbox" switch>` 自 Safari 17.4 引入；iOS < 17.4 上特征检测配合 iOS UA 兜底仍会挂载透明 switch（不触发系统震感，点击仍会正常转发）——保留 UA 兜底是为了兼容 Safari 17.4–18 早期 WebKit 行为，更早系统未做真机测试。
 
 ## Android
 
@@ -168,6 +168,7 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 
 ```js
 const button = document.querySelector('#save');
+// 若需严格遵守 <button> 内不嵌套交互元素的 HTML 规范，可改传外层包裹容器
 attachTapHaptics(button); // iPhone：透明 switch 盖在按钮上，手指点按会震，然后把 click 转发给按钮
 button.addEventListener('click', () => {
   tick(); // Android 振 18 ms；iPhone 上什么都不做
