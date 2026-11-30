@@ -9,14 +9,19 @@
 
 const nav = typeof navigator === 'undefined' ? null : navigator;
 
+function isSwitchHapticsSupported() {
+  const currentNav = typeof navigator === 'undefined' ? null : navigator;
+  return currentNav !== null && typeof currentNav.vibrate !== 'function'
+    && typeof HTMLInputElement !== 'undefined'
+    && ('switch' in HTMLInputElement.prototype || /iPad|iPhone|iPod/.test(currentNav.userAgent))
+    && globalThis.matchMedia?.('(any-pointer: coarse)').matches === true;
+}
+
 // Browsers that expose the Vibration API (among the phones we tested: the Android ones).
 export const canVibrate = typeof nav?.vibrate === 'function';
 
 // iPhone and iPad: no Vibration API, a native switch control (or an iOS user agent), and a touch screen.
-export const usesSwitchHaptics = nav !== null && !canVibrate
-  && typeof HTMLInputElement !== 'undefined'
-  && ('switch' in HTMLInputElement.prototype || /iPad|iPhone|iPod/.test(nav.userAgent))
-  && globalThis.matchMedia?.('(any-pointer: coarse)').matches === true;
+export const usesSwitchHaptics = isSwitchHapticsSupported();
 
 // One Android tick of `ms` milliseconds (a pattern array is passed through to navigator.vibrate as well). 18 ms read
 // as a crisp per-step tick on a vivo X300 Ultra with the phone's vibration switched on; shorter pulses were not
@@ -79,10 +84,10 @@ export function elementBelow(input, x, y) {
 // a touch that did not move is a tap to pass on (elementBelow), and nothing ticks after the finger lifts or during
 // the first ARM_MS of the touch.
 export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
-  if (!usesSwitchHaptics) return null;
+  if (!isSwitchHapticsSupported()) return null;
   const input = makeSwitch(surface, 'haptic-drag');
   input.style.touchAction = touchAction;
-  let active = false;
+  let activeId = null;
   let on = false; // where the thumb is: off = left
   let armedAt = 0;
   let queued = false;
@@ -100,8 +105,8 @@ export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
   };
   const listening = new AbortController();
   const { signal } = listening;
-  input.addEventListener('pointerdown', () => {
-    active = true;
+  input.addEventListener('pointerdown', (event) => {
+    activeId = event.pointerId;
     on = input.checked;
     armedAt = performance.now() + ARM_MS;
     queued = false;
@@ -109,8 +114,8 @@ export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
     parked = false;
   }, { signal });
   // Window, capture phase: counts every move even if something below stops propagation.
-  addEventListener('pointermove', () => {
-    if (!active) return;
+  addEventListener('pointermove', (event) => {
+    if (activeId === null || event.pointerId !== activeId) return;
     moves += 1;
     if (release() || parked || performance.now() < armedAt) return;
     // Nothing to play: park the switch on the side that keeps the thumb where it is, so a finger crossing the
@@ -118,8 +123,9 @@ export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
     parked = true;
     place(on);
   }, { capture: true, passive: true, signal });
-  const end = () => {
-    active = false;
+  const end = (event) => {
+    if (activeId === null || event.pointerId !== activeId) return;
+    activeId = null;
     queued = false;
     input.style.transform = '';
   };
@@ -131,11 +137,12 @@ export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
     input,
     // One tick, played on the finger's next move. Asked again before then, it is still one tick.
     tick() {
-      if (!active) return;
+      if (activeId === null) return;
       queued = true;
       release();
     },
     destroy() {
+      activeId = null;
       listening.abort();
       input.remove();
     },
@@ -152,7 +159,7 @@ export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
 // exercised only in emulation. Returns { input, destroy() }, or null where it does not apply; call tick() from the
 // element's click handler as well, for Android.
 export function attachTapHaptics(element) {
-  if (!usesSwitchHaptics) return null;
+  if (!isSwitchHapticsSupported()) return null;
   const input = makeSwitch(element, 'haptic-tap');
   const listening = new AbortController();
   const { signal } = listening;

@@ -1,5 +1,7 @@
 /* The invisible native switch that takes the finger on iPhone (haptics.js). It fills its host; haptics.js gives a
-   static host position: relative. The finger must land on the switch, so it sits above the host's content. */
+   static host position: relative. The finger must land on the switch, so it sits above the host's content.
+   Note: attachDragHaptics parks its switch at translateX(±10000px) during drag; give a scrollable host
+   `overflow: clip` or `overflow: hidden` so the parked switch does not extend scroll width. */
 .haptic-drag,
 .haptic-tap {
   position: absolute;

@@ -92,6 +92,8 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 - `touch-action: pan-y`（我们在一个较大的图表上用它，让上下滑动仍然滚动页面）：代码在模拟环境中可以运行，但没有人在真机 iPhone 上确认过它会震。
 - iOS 上的应用内浏览器（如微信）没有单独测试这个拖动技术。
 - haptick 的 README 还提到：在触感元素上对 `touchstart` 调用 `preventDefault()` 会让 WebKit 在整个触摸期间停止跟踪 switch。我们没有单独验证这一点。
+- `attachDragHaptics` 会在拖动时把 switch 平移到 `±10000px`；如果宿主或外层是 `overflow: auto` / `scroll` 的滚动容器，建议设置 `overflow: clip`（或 `overflow: hidden`），避免临时撑出横向滚动条。
+- 原生 `<input type="checkbox" switch>` 自 Safari 17.4 引入，更早版本（iOS < 17.4）未测试且不支持该机制。
 
 ## Android
 
@@ -173,7 +175,7 @@ button.addEventListener('click', () => {
 });
 ```
 
-`attachTapHaptics` 本身没有在真机上验证过：真机确认的是拖动用的 switch 和一个被手指点按的透明 switch（行 F），这个辅助函数的转发逻辑只在模拟环境里跑过。在 iPhone 上按钮收到的是转发的 click（`isTrusted` 为 `false`）；上层 capture 阶段的 click 监听器会先看到 switch 自己的 click（目标带 `haptic-tap` 类）。
+`attachTapHaptics` 本身没有在真机上验证过：真机确认的是拖动用的 switch 和一个被手指点按的透明 switch（行 F），这个辅助函数的转发逻辑只在模拟环境里跑过。在 iPhone 上按钮收到的是转发的 click（`isTrusted` 为 `false`，依赖严格用户激活的浏览器 API 可能不触发）；`attachTapHaptics` 会向目标元素内部插入一个 `<input>`，如果需要严格遵守 `<button>` 内不得嵌套交互元素的内容模型，建议将监听挂在包裹容器中；上层 capture 阶段的 click 监听器会先看到 switch 自己的 click（目标带 `haptic-tap` 类）。
 
 ### 每一步震一次的拖动控件
 
