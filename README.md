@@ -39,7 +39,7 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 
 ### 测试页结果（A–F）
 
-测试机：一台 iPhone，Safari，当时最新的 iOS 版本，具体版本号没有记录。公开资料（[jcruzfff/haptick](https://github.com/jcruzfff/haptick) 和 [tijnjh/ios-haptics](https://github.com/tijnjh/ios-haptics) 的 README）称 Apple 在 iOS 26.5 屏蔽了脚本切换 switch 产生的触感；我们没有在不同 iOS 版本上对照验证这一点。
+测试机：一台 iPhone，Safari，当时最新的 iOS 版本，具体版本号没有记录。公开资料（[jcruzfff/haptick](https://github.com/jcruzfff/haptick) 和 [tijnjh/ios-haptics](https://github.com/tijnjh/ios-haptics) 的 README）称 Apple 在 iOS 26.5 屏蔽了脚本切换 switch 产生的触感（ios-haptics 在 2026-08-07 的提交 [14bda6a](https://github.com/tijnjh/ios-haptics/commit/14bda6a9e4) 里删掉了这句，删之前写的是 “only works on ios 17.4 to 26.4, as apple patched it in ios 26.5”）；我们没有在不同 iOS 版本上对照验证这一点。对应的 WebKit 改动有两次：[Bug 285120](https://bugs.webkit.org/show_bug.cgi?id=285120)（提交 [dfb3971](https://github.com/WebKit/WebKit/commit/dfb3971bb0d9ef84f41784e277404aa10a5ad5f3)，2025-01-03，switch 触感须有用户手势）和 [Bug 309082](https://bugs.webkit.org/show_bug.cgi?id=309082)（提交 [2c99c89](https://github.com/WebKit/WebKit/commit/2c99c891b64ca26163e8f3a47fd99dc2b2b6204e)，2026-03-04，脚本 `click()` 关联 label 时不再触发触感，即行 B 的做法）。Apple 的 Safari 26.4、26.5 发行说明里没有列出这两次改动，所以具体从哪个 iOS 版本开始仍然只有上面两个库的说法。
 
 | 行 | 做法 | 结果 |
 |---|---|---|
@@ -91,9 +91,9 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 - 触摸开始后约四分之一秒内的快速轻扫无法震动。
 - `touch-action: pan-y`（我们在一个较大的图表上用它，让上下滑动仍然滚动页面）：代码在模拟环境中可以运行，但没有人在真机 iPhone 上确认过它会震。
 - iOS 上的应用内浏览器（如微信）没有单独测试这个拖动技术。
-- haptick 的 README 还提到：在触感元素上对 `touchstart` 调用 `preventDefault()` 会让 WebKit 在整个触摸期间停止跟踪 switch。我们没有单独验证这一点。
+- haptick 的 README 还提到：在触感元素上对 `touchstart` 调用 `preventDefault()` 会让 WebKit 在整个触摸期间停止跟踪 switch。WebKit 源码可以证实这一点：跟踪是在 switch 的默认事件处理里开始的（[`HTMLInputElement::defaultEventHandler`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/HTMLInputElement.cpp) → [`CheckboxSwitch::handleTouchEvent`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/CheckboxSwitch.cpp)，`touchstart` 时记下这根手指），而事件被 `preventDefault()` 后默认事件处理不会执行（[`EventDispatcher.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/dom/EventDispatcher.cpp)）。没有记下手指，之后的 `touchmove` 都会被忽略。同一段代码还表明，`touchstart` 时如果有不止一根手指在这个 switch 上，也不会开始跟踪。只有非 passive 的监听器能取消 `touchstart`；在 pointer 事件上调用 `preventDefault()` 不会取消 touch 事件。
 - `attachDragHaptics` 会在拖动时把 switch 平移到 `±10000px`；请只在拖动宿主表面自身加 `overflow: clip`（注意不要把外层滚动容器的 `overflow: auto` / `scroll` 改成 `clip`，否则会禁用滚动；若外层必须滚动可保留包裹裁剪或用 `overflow-x: hidden`）。
-- 原生 `<input type="checkbox" switch>` 自 Safari 17.4 引入；iOS < 17.4 上特征检测配合 iOS UA 兜底仍会挂载透明 switch（不触发系统震感，点击仍会正常转发）——保留 UA 兜底是为了兼容 Safari 17.4–18 早期 WebKit 行为，更早系统未做真机测试。
+- 原生 `<input type="checkbox" switch>` 自 Safari 17.4 引入；Safari 17.4 起就有 `HTMLInputElement.switch` 属性（[MDN 兼容数据](https://github.com/mdn/browser-compat-data/blob/main/api/HTMLInputElement.json)），所以 17.4 及以上靠特征检测就够了，iOS UA 兜底只在 iOS < 17.4 上起作用：那里挂上去的是一个透明的普通 checkbox，不会触发系统震感，点击仍会正常转发。更早的系统没有做真机测试。
 
 ## Android
 
@@ -101,7 +101,7 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 
 "什么都没发生"时，第一件事是检查手机自己的振动 / 触感反馈设置。
 
-在 vivo X300 Ultra 上，最初几轮测试完全没有振动，原因是手机的振动被关掉了（状态栏里有静音图标）。这种状态下 `navigator.vibrate()` 仍然返回 `true`。
+在 vivo X300 Ultra 上，最初几轮测试完全没有振动，原因是手机的振动被关掉了（状态栏里有静音图标）。这种状态下 `navigator.vibrate()` 仍然返回 `true`。Chromium 源码解释了原因：浏览器这一层在交给系统之前就返回了结果，Android 那一层只有在铃声模式不是静音（`RINGER_MODE_SILENT`）时才真正调用马达（[`VibrationManagerAndroid.java`](https://chromium.googlesource.com/chromium/src/+/main/services/device/vibration/android/java/src/org/chromium/device/vibration/VibrationManagerAndroid.java)）。微信内置浏览器用的是腾讯自己的内核，是否相同没有核实。
 
 在发现这一点之前得出的结论全部作废。特别是早先"6 ms 太短，播不出来"的判断，是在振动关闭时得出的，之后没有重测，所以 6 ms 应视为未测试。
 
@@ -111,6 +111,7 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 - 振动打开后，在 vivo X300 Ultra 上，18 ms、60 ms、400 ms 的单次脉冲和 `[80, 60, 80, 60, 80]` 模式都能播放。
 - 18 ms 作为每一步的触感手感最好（"清脆"），这是我们使用的值。在 vivo 上，短于 18 ms 的长度在振动打开后没有重测。
 - 网页只能设置脉冲长度，不能设置振幅或波形，所以除了时长没有别的可调。
+- Chrome 对时长只设上下限：浏览器这一层单次最长 10 000 ms、模式最多 99 项（[`vibration_controller.cc`](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/modules/vibration/vibration_controller.cc)），Android 那一层把时长限制在 1–10 000 ms（同上 `VibrationManagerAndroid.java`）。所以 4–17 ms 会原样交给系统，短脉冲能不能感觉到取决于手机本身。
 - 浏览器在用户与页面交互之前会拒绝振动。调用前检查 `navigator.userActivation?.hasBeenActive`，这样程序自己移动控件时不会在控制台产生报错。
 - 我们找到的网络资料里没有按设备给出的脉冲长度，只能在设备上实测。
 
@@ -120,7 +121,7 @@ iOS 没有 Vibration API：`navigator.vibrate` 是 `undefined`。
 |---|---|---|---|
 | vivo X300 Ultra | Android（版本未记录） | 微信内置浏览器 | `navigator.vibrate(ms)` 可用 |
 | vivo X300 Ultra | Android（版本未记录） | 未记录 | 振动关闭时什么都不播，调用仍返回 `true`。振动打开后 18 / 60 / 400 ms 和模式都能播放，18 ms 手感最好 |
-| Huawei P50 | HarmonyOS（版本未记录） | 未记录 | 能振，但在试过的长度下都不像清脆的"咔哒"。测试者推测这台手机没有线性马达（没有对照规格确认）。没有别的可调，保持 18 ms |
+| Huawei P50 | HarmonyOS（版本未记录） | 未记录 | 能振，但在试过的长度下都不像清脆的"咔哒"。华为开发者文档把 P50 系列列为支持线性马达振动命令的机型（[线性马达振动命令](https://developer.huawei.com/consumer/cn/doc/content/vibratecommand-0000001194207997/)，按系列说的，不针对单台），所以不能据此认为它没有线性马达。没有别的可调，保持 18 ms |
 
 同样的内容在 `data/devices.json` 里，未记录或未验证的字段为 `null`。
 
@@ -176,7 +177,7 @@ button.addEventListener('click', () => {
 });
 ```
 
-`attachTapHaptics` 本身没有在真机上验证过：真机确认的是拖动用的 switch 和一个被手指点按的透明 switch（行 F），这个辅助函数的转发逻辑只在模拟环境里跑过。在 iPhone 上按钮收到的是转发的 click（`isTrusted` 为 `false`，依赖严格用户激活的浏览器 API 可能不触发）；`attachTapHaptics` 会向目标元素内部插入一个 `<input>`，如果需要严格遵守 `<button>` 内不得嵌套交互元素的内容模型，建议将监听挂在包裹容器中；上层 capture 阶段的 click 监听器会先看到 switch 自己的 click（目标带 `haptic-tap` 类）。
+`attachTapHaptics` 本身没有在真机上验证过：真机确认的是拖动用的 switch 和一个被手指点按的透明 switch（行 F），这个辅助函数的转发逻辑只在模拟环境里跑过。在 iPhone 上按钮收到的是转发的 click（`isTrusted` 为 `false`，依赖严格用户激活的浏览器 API 可能不触发）；`attachTapHaptics` 会向目标元素内部插入一个 `<input>`，如果需要严格遵守 `<button>` 内不得嵌套交互元素的内容模型，建议将监听挂在包裹容器中；上层 capture 阶段的 click 监听器会先看到 switch 自己的 click（目标带 `haptic-tap` 类）。手指下面如果是禁用的控件（`:disabled`，包括禁用 `fieldset` 里的控件），不会转发：转发的 click 不是可信事件，浏览器只对可信 click 拦下禁用控件（见 WebKit [`EventDispatcher.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/dom/EventDispatcher.cpp) 的 `adjustForDisabledFormControl`），不判断的话禁用按钮的 click 监听器照样会执行，在桌面 Chromium 里实测如此。
 
 ### 每一步震一次的拖动控件
 
@@ -252,7 +253,7 @@ Android 上先确认手机的振动没有关；iPhone 上开始拖动的前四�
 - `attachTapHaptics` 的转发逻辑（只在模拟环境里跑过）。
 - iPhone 的具体型号和 iOS 版本没有记录。"iOS 26.5 起脚本切换 switch 不再有触感"来自公开库的 README，我们没有在多个 iOS 版本上对照。
 - 6 ms 以及其他短于 18 ms 的脉冲：在 vivo 上，手机振动打开后没有重测。
-- Huawei P50 是否有线性马达（没有查规格），以及试过的具体长度（这份笔记里没有列出）。
+- Huawei P50 的具体型号（华为文档只按系列说支持线性马达振动命令），以及试过的具体长度（这份笔记里没有列出）。
 - 两台 Android 手机的系统版本、浏览器（微信以外）没有记录。
 - 字形笔画是在 macOS 的 headless Chromium 里测的，不是在手机上。
 
