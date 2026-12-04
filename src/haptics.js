@@ -146,7 +146,7 @@ export function attachDragHaptics(surface, { touchAction = 'none' } = {}) {
 
 // Ticks on a real tap on iPhone: an invisible switch inside `element` takes the tap (a finger on a transparent real
 // switch ticked on a device, test row F). The switch's own click is stopped and one click is dispatched to whatever
-// lies under the finger inside `element`, so its listeners see one click and links and buttons still activate.
+// lies under the finger inside `element`, so its listeners see one click and links and buttons still activate (a disabled control gets nothing, as with a real tap).
 // Capture-phase click listeners above still see the switch's click first (its target has class haptic-tap). A touch
 // that travels more than SLOP is a swipe: the switch is moved aside so it cannot flip, and nothing is clicked.
 //
@@ -189,6 +189,9 @@ export function attachTapHaptics(element) {
     const y = tap ? tap.y : event.clientY;
     const hit = elementBelow(input, x, y);
     const target = hit && element.contains(hit) ? hit : element;
+    // A forwarded click is untrusted, and engines cut the event path at a disabled control only for trusted clicks,
+    // so a disabled button would still run its click listeners. Do what a real tap on it does: nothing.
+    if (target.closest(':disabled')) return;
     target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
   }, { signal });
   return {

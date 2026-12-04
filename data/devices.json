@@ -80,7 +80,7 @@
         "linearMotor": null,
         "shippedTickMs": 18
       },
-      "notes": "Vibration plays but does not feel like a crisp click at the lengths tried (the lengths are not listed in these notes). The tester assumes the phone lacks a linear motor; not checked against a spec sheet. A web page can set only the pulse length (no amplitude, no waveform), so there was nothing to tune beyond duration; left at 18 ms. Browser and OS version not recorded."
+      "notes": "Vibration plays but does not feel like a crisp click at the lengths tried (the lengths are not listed in these notes). Huawei's developer documentation lists the P50 series as supporting linear-motor vibration commands (series level, not this unit), so a missing linear motor should not be assumed; the exact model was not recorded. A web page can set only the pulse length (no amplitude, no waveform), so there was nothing to tune beyond duration; left at 18 ms. Browser and OS version not recorded."
     }
   ]
 }

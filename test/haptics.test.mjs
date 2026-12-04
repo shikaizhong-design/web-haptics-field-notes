@@ -57,6 +57,12 @@ function createDomStub() {
         this.children.push(n);
       }
     }
+    closest(selector) {
+      // Only what haptics.js asks for: ':disabled' on this element or an ancestor.
+      if (selector !== ':disabled') throw new Error(`unsupported selector ${selector}`);
+      for (let node = this; node; node = node.parent) if (node.disabled) return node;
+      return null;
+    }
     contains(node) {
       if (node === this) return true;
       return this.children.some((c) => c.contains?.(node));
@@ -229,6 +235,40 @@ test('attachTapHaptics forwards taps within SLOP and suppresses swipes', async (
     tap.destroy();
     assert.equal(host.children.length, 1);
     assert.equal(win.listenerCount('pointermove'), 0);
+  });
+});
+
+test('attachTapHaptics does not forward a tap to a disabled control', async (t) => {
+  await withEnv(t, { navValue: { userAgent: 'iPhone' } }, async ({ FakeElement, win, setHit }) => {
+    const { attachTapHaptics } = await import(`../src/haptics.js?disabled=${Date.now()}`);
+    const host = new FakeElement('div');
+    const button = new FakeElement('button');
+    const label = new FakeElement('span');
+    button.append(label);
+    host.append(button);
+    let clicks = 0;
+    button.addEventListener('click', () => { clicks += 1; });
+    const tap = attachTapHaptics(host);
+
+    const tapOn = (hit, pointerId) => {
+      setHit(hit);
+      tap.input.dispatch('pointerdown', { pointerId, clientX: 20, clientY: 20 });
+      win.dispatch('pointerup', { pointerId });
+      return tap.input.dispatch('click', { clientX: 20, clientY: 20 });
+    };
+
+    // Enabled: forwarded as before.
+    tapOn(label, 1);
+    assert.equal(clicks, 1);
+
+    // Disabled (hit on the button itself or on its content): the switch's own click is still stopped, nothing is
+    // forwarded, as with a real tap on a disabled button.
+    button.disabled = true;
+    assert.equal(tapOn(button, 2).propagationStopped, true);
+    tapOn(label, 3);
+    assert.equal(clicks, 1);
+
+    tap.destroy();
   });
 });
 
